@@ -411,6 +411,9 @@ func attachDatabaseToRunningDeployment(
 	databaseAttachmentMu.Lock()
 	defer databaseAttachmentMu.Unlock()
 
+	deployMu.Lock()
+	defer deployMu.Unlock()
+
 	latest, err := getDeployment(app)
 	if err != nil {
 		return DeploymentRecord{}, err

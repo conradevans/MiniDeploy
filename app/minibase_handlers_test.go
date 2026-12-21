@@ -11,6 +11,21 @@ import (
 	"testing"
 )
 
+type deployLockCheckingStore struct {
+	DeploymentStore
+	savesWithoutLock int
+	saves            int
+}
+
+func (store *deployLockCheckingStore) Save(record DeploymentRecord) error {
+	store.saves++
+	if deployMu.TryLock() {
+		deployMu.Unlock()
+		store.savesWithoutLock++
+	}
+	return store.DeploymentStore.Save(record)
+}
+
 func replaceDatabaseAttachmentRedeployForTest(t *testing.T, replacement func(DeploymentRecord, map[string]string) (DeploymentRecord, error)) {
 	t.Helper()
 	previous := databaseAttachmentRedeploy
@@ -73,7 +88,16 @@ func TestDatabaseAttachmentAdminCreateAndExistingWorkflows(t *testing.T) {
 			record := attachedNodeRecord()
 			record.DatabaseAttachments = nil
 			metadata := setupDatabaseHandlerTest(t, record, client)
+			lockStore := &deployLockCheckingStore{DeploymentStore: metadata}
+			restoreStore := replaceStoreForTest(t, lockStore)
+			t.Cleanup(restoreStore)
+			redeployLockHeld := false
 			replaceDatabaseAttachmentRedeployForTest(t, func(updated DeploymentRecord, replacement map[string]string) (DeploymentRecord, error) {
+				if deployMu.TryLock() {
+					deployMu.Unlock()
+					t.Fatal("database attachment redeploy ran outside deployMu")
+				}
+				redeployLockHeld = true
 				if replacement != nil || len(updated.DatabaseAttachments) != 1 {
 					t.Fatal("attachment redeploy did not preserve the existing environment or safe attachment")
 				}
@@ -91,6 +115,10 @@ func TestDatabaseAttachmentAdminCreateAndExistingWorkflows(t *testing.T) {
 			}
 			if client.attachedDB != client.attachment.DatabaseID || client.consumerRef != "scheduler" {
 				t.Fatal("MiniBase attachment request used the wrong stable application/database identity")
+			}
+			if lockStore.saves == 0 || lockStore.savesWithoutLock != 0 || !redeployLockHeld {
+				t.Fatalf("attachment mutation was not serialized: saves=%d unlocked=%d redeployLockHeld=%t",
+					lockStore.saves, lockStore.savesWithoutLock, redeployLockHeld)
 			}
 			if test.name == "create new" && client.createdName != "Scheduler Production" {
 				t.Fatalf("create display name = %q", client.createdName)

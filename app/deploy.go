@@ -557,6 +557,17 @@ func safeRedeploy(
 	old DeploymentRecord,
 	environmentReplacement map[string]string,
 ) (DeploymentRecord, error) {
+	deployMu.Lock()
+	defer deployMu.Unlock()
+
+	return safeRedeployLocked(old, environmentReplacement)
+}
+
+// safeRedeployLocked requires deployMu to be held by the caller.
+func safeRedeployLocked(
+	old DeploymentRecord,
+	environmentReplacement map[string]string,
+) (DeploymentRecord, error) {
 	old = normalizeDeploymentRecord(old)
 
 	if old.DatabaseDetached {
@@ -565,9 +576,6 @@ func safeRedeploy(
 	if err := validateRepositoryURL(old.RepoURL); err != nil {
 		return DeploymentRecord{}, err
 	}
-
-	deployMu.Lock()
-	defer deployMu.Unlock()
 
 	if old.Strategy == deploymentStrategyFullstackViteNode {
 		return safeRedeployFullstackLocked(old, environmentReplacement)

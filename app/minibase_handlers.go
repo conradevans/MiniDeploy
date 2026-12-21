@@ -11,8 +11,9 @@ import (
 )
 
 var (
-	databaseAttachmentMu       sync.Mutex
-	databaseAttachmentRedeploy = safeRedeploy
+	databaseAttachmentMu sync.Mutex
+	// Both callers hold deployMu across the metadata write and redeploy.
+	databaseAttachmentRedeploy = safeRedeployLocked
 )
 
 type databaseAttachmentRequest struct {
@@ -71,6 +72,9 @@ func deploymentDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 func attachMiniBaseDatabase(w http.ResponseWriter, r *http.Request, record DeploymentRecord) {
 	databaseAttachmentMu.Lock()
 	defer databaseAttachmentMu.Unlock()
+
+	deployMu.Lock()
+	defer deployMu.Unlock()
 
 	latest, err := getDeployment(record.App)
 	if err != nil {

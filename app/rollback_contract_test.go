@@ -76,6 +76,7 @@ func TestDeploymentIdentityRejectsInsufficientLegacyProvenance(t *testing.T) {
 		{name: "image", mutate: func(record *DeploymentRecord) { record.ImageID = "" }},
 		{name: "activation", mutate: func(record *DeploymentRecord) { record.ActivatedAt = nil }},
 		{name: "strategy", mutate: func(record *DeploymentRecord) { record.Strategy = "" }},
+		{name: "unknown strategy", mutate: func(record *DeploymentRecord) { record.Strategy = "node" }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -261,6 +262,9 @@ func TestPreconditionedRollbackValidatesResultAndPreservesApplicationAttachment(
 		candidate.DatabaseAttachments = cloneDatabaseAttachments(gotCurrent.DatabaseAttachments)
 		activated := time.Now().UTC().Add(time.Minute)
 		candidate.ActivatedAt = &activated
+		if err := metadata.Save(candidate); err != nil {
+			return DeploymentRecord{}, err
+		}
 		return candidate, nil
 	}
 	result, _, err := rollbackDeploymentPreconditionedWithOperation(
@@ -269,6 +273,9 @@ func TestPreconditionedRollbackValidatesResultAndPreservesApplicationAttachment(
 	if err != nil || !lockHeld || len(result.DatabaseAttachments) != 1 ||
 		result.DatabaseAttachments[0] != current.DatabaseAttachments[0] {
 		t.Fatalf("attached result=%+v lockHeld=%t err=%v", result, lockHeld, err)
+	}
+	if err := metadata.Save(current); err != nil {
+		t.Fatal(err)
 	}
 
 	mismatched := func(DeploymentRecord, []DeploymentVersion) (DeploymentRecord, error) {
@@ -280,6 +287,19 @@ func TestPreconditionedRollbackValidatesResultAndPreservesApplicationAttachment(
 	)
 	if !errors.Is(err, errRollbackResultMismatch) {
 		t.Fatalf("mismatched activated artifact error=%v", err)
+	}
+
+	notPersisted := func(gotCurrent DeploymentRecord, versions []DeploymentVersion) (DeploymentRecord, error) {
+		candidate := versions[0].RecordWithFallback(gotCurrent)
+		activated := time.Now().UTC().Add(2 * time.Minute)
+		candidate.ActivatedAt = &activated
+		return candidate, nil
+	}
+	_, _, err = rollbackDeploymentPreconditionedWithOperation(
+		current.App, plan.Current.Fingerprint, plan.Previous.Fingerprint, notPersisted,
+	)
+	if !errors.Is(err, errRollbackResultMismatch) {
+		t.Fatalf("unpersisted authorized artifact error=%v", err)
 	}
 }
 
@@ -309,6 +329,9 @@ func TestPreconditionedRollbackSerializesConcurrentDeploymentMutation(t *testing
 				t.Errorf("operation received unauthorized transition")
 			}
 			calls.Add(1)
+			if err := metadata.Save(previous); err != nil {
+				return DeploymentRecord{}, err
+			}
 			return previous, nil
 		}
 		changed := rollbackIdentityRecord(current.App, "9", current.ActivatedAt.Add(time.Hour))

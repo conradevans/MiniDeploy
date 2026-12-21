@@ -125,6 +125,14 @@ func canonicalDeploymentIdentityFor(record DeploymentRecord) (canonicalDeploymen
 
 		return canonicalDeploymentIdentity{}, errDeploymentIdentityUnavailable
 	}
+	switch record.Strategy {
+	case deploymentStrategyDockerfile,
+		deploymentStrategyFullstackViteNode,
+		deploymentStrategyViteStatic,
+		deploymentStrategyNodeExpress:
+	default:
+		return canonicalDeploymentIdentity{}, errDeploymentIdentityUnavailable
+	}
 
 	commitSHA := strings.ToLower(record.Source.CommitSHA)
 	images := make([]canonicalDeploymentImageIdentity, 0, 2)
@@ -291,7 +299,11 @@ func rollbackDeploymentPreconditionedWithOperation(
 	if !sameDeploymentArtifact(record, authorizedPrevious) {
 		return record, state.Response.Previous, errRollbackResultMismatch
 	}
-	return record, state.Response.Previous, nil
+	authoritative, err := getDeployment(app)
+	if err != nil || !sameDeploymentArtifact(authoritative, authorizedPrevious) {
+		return record, state.Response.Previous, errRollbackResultMismatch
+	}
+	return authoritative, state.Response.Previous, nil
 }
 
 func miniAIDeploymentIdentityHandler(w http.ResponseWriter, r *http.Request) {

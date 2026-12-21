@@ -354,6 +354,9 @@ func TestFirstAttachToRunningDeploymentUsesSafeRedeploy(
 	record.DatabaseDetached = false
 
 	testStore := lifecycleTestStore(t, record)
+	lockStore := &deployLockCheckingStore{DeploymentStore: testStore}
+	restoreStore := replaceStoreForTest(t, lockStore)
+	t.Cleanup(restoreStore)
 
 	previousRuntimeStore := runtimeEnvironmentStore
 	runtimeEnvironmentStore = newRuntimeEnvironmentFileStore(
@@ -401,6 +404,10 @@ func TestFirstAttachToRunningDeploymentUsesSafeRedeploy(
 		_ map[string]string,
 	) (DeploymentRecord, error) {
 		redeployCalls++
+		if deployMu.TryLock() {
+			deployMu.Unlock()
+			t.Fatal("database lifecycle redeploy ran outside deployMu")
+		}
 
 		if len(candidate.DatabaseAttachments) != 1 {
 			t.Fatal(
@@ -460,6 +467,13 @@ func TestFirstAttachToRunningDeploymentUsesSafeRedeploy(
 		t.Fatalf(
 			"redeploy calls = %d; want 1",
 			redeployCalls,
+		)
+	}
+	if lockStore.saves == 0 || lockStore.savesWithoutLock != 0 {
+		t.Fatalf(
+			"database lifecycle metadata was not serialized: saves=%d unlocked=%d",
+			lockStore.saves,
+			lockStore.savesWithoutLock,
 		)
 	}
 

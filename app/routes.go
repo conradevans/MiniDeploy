@@ -19,6 +19,20 @@ func routes() *http.ServeMux {
 	)
 
 	mux.HandleFunc(
+		"GET /internal/miniai/deployments/{app}/rollback-plan",
+		miniAIRollbackPlanHandler,
+	)
+	mux.HandleFunc(
+		"GET /internal/miniai/deployments/{app}/identity",
+		miniAIDeploymentIdentityHandler,
+	)
+
+	mux.HandleFunc(
+		"POST /internal/miniai/deployments/{app}/rollback",
+		miniAIRollbackDeploymentHandler,
+	)
+
+	mux.HandleFunc(
 		"GET /internal/minibase/deployments",
 		miniBaseLifecycleDeploymentsHandler,
 	)

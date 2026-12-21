@@ -528,6 +528,7 @@ func safeRedeployFullstackLocked(
 
 func rollbackFullstackLocked(
 	current DeploymentRecord,
+	versions []DeploymentVersion,
 ) (DeploymentRecord, error) {
 	if err := validateFullstackActiveResources(current); err != nil {
 		return DeploymentRecord{}, err
@@ -540,10 +541,6 @@ func rollbackFullstackLocked(
 		return DeploymentRecord{}, err
 	}
 
-	versions, err := historyStore.List(current.App)
-	if err != nil {
-		return DeploymentRecord{}, fmt.Errorf("load deployment history: %w", err)
-	}
 	if len(versions) == 0 {
 		return DeploymentRecord{}, ErrNoRollbackVersion
 	}

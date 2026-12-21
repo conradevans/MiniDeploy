@@ -76,17 +76,50 @@ func restorePreviousContainer(
 func rollbackDeployment(
 	current DeploymentRecord,
 ) (DeploymentRecord, error) {
+	deployMu.Lock()
+	defer deployMu.Unlock()
+
+	current = normalizeDeploymentRecord(current)
+	versions, err := historyStore.List(current.App)
+	if err != nil {
+		return DeploymentRecord{}, fmt.Errorf(
+			"load deployment history: %w",
+			err,
+		)
+	}
+	return rollbackDeploymentLocked(current, versions)
+}
+
+func rollbackCurrentDeployment(app string) (DeploymentRecord, error) {
+	deployMu.Lock()
+	defer deployMu.Unlock()
+
+	if !miniAIApplicationIDPattern.MatchString(app) {
+		return DeploymentRecord{}, ErrDeploymentNotFound
+	}
+	current, err := getDeployment(app)
+	if err != nil {
+		return DeploymentRecord{}, err
+	}
+	versions, err := historyStore.List(app)
+	if err != nil {
+		return DeploymentRecord{}, fmt.Errorf("load deployment history: %w", err)
+	}
+	return rollbackDeploymentLocked(current, versions)
+}
+
+func rollbackDeploymentLocked(
+	current DeploymentRecord,
+	versions []DeploymentVersion,
+) (DeploymentRecord, error) {
 	current = normalizeDeploymentRecord(current)
 
 	if current.DatabaseDetached {
 		return DeploymentRecord{}, ErrDatabaseDetached
 	}
 
-	deployMu.Lock()
-	defer deployMu.Unlock()
-
 	if current.Strategy == deploymentStrategyFullstackViteNode {
-		return rollbackFullstackLocked(current)
+		return rollbackFullstackLocked(current, versions)
 	}
 
 	environment, err := runtimeEnvironmentStore.Load(
@@ -112,14 +145,6 @@ func rollbackDeployment(
 		"Current version remains live on port %d.",
 		current.Port,
 	)
-
-	versions, err := historyStore.List(current.App)
-	if err != nil {
-		return DeploymentRecord{}, fmt.Errorf(
-			"load deployment history: %w",
-			err,
-		)
-	}
 
 	if len(versions) == 0 {
 		return DeploymentRecord{}, ErrNoRollbackVersion

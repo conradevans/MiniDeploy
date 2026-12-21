@@ -396,7 +396,7 @@ func rollbackDeploymentHandler(
 		return
 	}
 
-	record, err := rollbackDeployment(current)
+	record, err := rollbackCurrentDeployment(current.App)
 
 	if errors.Is(err, ErrDatabaseDetached) {
 		http.Error(
@@ -742,6 +742,9 @@ func deleteDeploymentHandler(
 	w http.ResponseWriter,
 	r *http.Request,
 ) {
+	deployMu.Lock()
+	defer deployMu.Unlock()
+
 	record, err := getDeployment(
 		r.PathValue("app"),
 	)
